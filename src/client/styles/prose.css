@@ -1041,7 +1041,7 @@
   background: #000;
   margin: 1em 0 1.4em;
 }
-.ink-prose iframe[src*="music.163.com/outchain"] {
+.ink-prose iframe[src*="music.163.com"][src*="/outchain/"] {
   display: block;
   width: min(100%, 330px);
   height: 86px;
