@@ -625,15 +625,6 @@ const PURIFY_CONFIG = {
     ],
     ALLOW_DATA_ATTR: true,
 };
-const ALLOWED_EMBED_HOSTS = new Set([
-    'player.bilibili.com',
-    'www.youtube.com',
-    'youtube.com',
-    'm.youtube.com',
-    'www.youtube-nocookie.com',
-    'youtube-nocookie.com',
-    'open.douyin.com',
-]);
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
     if (node.nodeName === 'A' && node.getAttribute('target')?.toLowerCase() === '_blank') {
         node.setAttribute('rel', 'noopener noreferrer');
