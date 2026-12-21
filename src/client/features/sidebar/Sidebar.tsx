@@ -601,7 +601,7 @@ function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings, index
                     useUi.getState().openExplorer(node.id);
                     toggleFolder(node.id);
                 }
-            }} onDoubleClick={() => onStartRename(node.id)} className="min-w-0 flex-1 truncate py-1 text-left text-[12.5px] font-medium">
+            }} onDoubleClick={() => onStartRename(node.id)} className="min-w-0 flex-1 truncate py-1 text-left text-[12.5px] font-medium" style={{ color: node.color ?? undefined }}>
               {node.name}
             </button>
           </Tooltip>)}
