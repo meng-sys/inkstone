@@ -263,7 +263,7 @@ export const ZH_CN_MESSAGES = {
     "common.password": "密码",
     "common.permanently_deleted_value0_notes": "已彻底删除 {value0} 篇笔记",
     "common.preview": "预览",
-    "common.product_name": "Inkstone",
+    "common.product_name": "InkstoneCGRun",
     "common.quote": "引用",
     "common.remove_from_favorites": "取消收藏",
     "common.restore": "恢复",
