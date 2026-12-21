@@ -74,7 +74,7 @@ function FolderChoice({ label, icon, color, selected, onClick }: {
             ? <span className="text-[15px] leading-none">{icon}</span>
             : <FolderClosed size={16}/>}
       </span>
-      <span className="min-w-0 flex-1 break-words text-[13px]">{label}</span>
+      <span className="min-w-0 flex-1 break-words text-[13px]" style={{ color: color ?? undefined }}>{label}</span>
       {selected && <Check size={15} className="shrink-0 text-[var(--accent)]"/>}
     </button>);
 }
