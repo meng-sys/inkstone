@@ -254,7 +254,7 @@ shareRoutes.post('/:slug', async (c) => {
     createdAt: note.created_at,
     updatedAt: note.updated_at,
     author: { name: note.name, avatarUrl: note.avatar_url },
-    site: { name: c.env.APP_NAME || 'Inkstone' },
+    site: { name: note.name || c.env.APP_NAME || 'Inkstone' },
     share: { slug },
   }
   return c.json(body_)
