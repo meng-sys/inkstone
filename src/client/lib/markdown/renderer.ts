@@ -650,6 +650,12 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
             node.remove();
             return;
         }
+        if (url.hostname === 'music.163.com' && /^\/(m\/)?outchain\/player\/?$/.test(url.pathname)) {
+            const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+                || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+            url.pathname = isMobile ? '/m/outchain/player' : '/outchain/player';
+            node.setAttribute('src', url.toString());
+        }
         node.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox');
         node.setAttribute('referrerpolicy', isDouyin ? 'unsafe-url' : 'strict-origin-when-cross-origin');
         node.setAttribute('loading', 'lazy');
