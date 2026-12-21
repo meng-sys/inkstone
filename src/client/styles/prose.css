@@ -1014,3 +1014,30 @@
     break-inside: avoid;
   }
 }
+.ink-prose iframe {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: 12px;
+  background: #000;
+  margin: 1em 0 1.4em;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+}
+
+.ink-prose iframe[src*="open.douyin.com"] {
+  width: min(100%, 360px);
+  aspect-ratio: 9 / 16;
+  margin-inline: auto;
+}
+
+.ink-prose video {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 70vh;
+  border-radius: 12px;
+  background: #000;
+  margin: 1em 0 1.4em;
+}
