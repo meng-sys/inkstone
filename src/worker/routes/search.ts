@@ -500,28 +500,45 @@ searchRoutes.get('/graph', requireAuth, async (c) => {
   const unresolved = new Map<string, { title: string; sources: Set<string> }>()
   const tagsByNote = new Map<string, Array<{ name: string; color: string | null }>>()
   if (ids.length) {
-    const placeholders = ids.map(() => '?').join(',')
-    const [linkResult, tagResult] = await Promise.all([
-      c.env.DB.prepare(
-        `SELECT source_note_id, target_note_id, target_key, target_title FROM links
-         WHERE user_id = ? AND source_note_id IN (${placeholders})
-           AND (target_note_id IN (${placeholders})${includeUnresolved ? ' OR target_note_id IS NULL' : ''})
-         ORDER BY source_note_id ASC, target_key ASC LIMIT ?`,
-      ).bind(userId, ...ids, ...ids, GRAPH_EDGE_CANDIDATE_LIMIT + 1).all<{
-        source_note_id: string
-        target_note_id: string | null
-        target_key: string
-        target_title: string
-      }>(),
-      c.env.DB.prepare(
+    // D1 allows at most 100 bound parameters per statement. Chunk note ids so the
+    // link query (userId + two id lists) and tag query (userId + one id list) stay under it.
+    const GRAPH_ID_CHUNK_SIZE = 49
+    const linkRows: Array<{
+      source_note_id: string
+      target_note_id: string | null
+      target_key: string
+      target_title: string
+    }> = []
+    const tagRows: Array<{ note_id: string; name: string; color: string | null }> = []
+    let linkOverflow = false
+    for (let offset = 0; offset < ids.length; offset += GRAPH_ID_CHUNK_SIZE) {
+      const chunk = ids.slice(offset, offset + GRAPH_ID_CHUNK_SIZE)
+      const placeholders = chunk.map(() => '?').join(',')
+      if (!linkOverflow) {
+        const linkResult = await c.env.DB.prepare(
+          `SELECT source_note_id, target_note_id, target_key, target_title FROM links
+           WHERE user_id = ? AND source_note_id IN (${placeholders})
+             AND (target_note_id IN (${placeholders})${includeUnresolved ? ' OR target_note_id IS NULL' : ''})
+           ORDER BY source_note_id ASC, target_key ASC LIMIT ?`,
+        ).bind(userId, ...chunk, ...chunk, GRAPH_EDGE_CANDIDATE_LIMIT + 1).all<{
+          source_note_id: string
+          target_note_id: string | null
+          target_key: string
+          target_title: string
+        }>()
+        linkRows.push(...linkResult.results)
+        if (linkRows.length > GRAPH_EDGE_CANDIDATE_LIMIT) linkOverflow = true
+      }
+      const tagResult = await c.env.DB.prepare(
         `SELECT nt.note_id, t.name, t.color FROM note_tags nt
          JOIN tags t ON t.id = nt.tag_id AND t.user_id = ?
          WHERE nt.note_id IN (${placeholders}) ORDER BY t.name COLLATE NOCASE ASC`,
-      ).bind(userId, ...ids).all<{ note_id: string; name: string; color: string | null }>(),
-    ])
-    if (linkResult.results.length > GRAPH_EDGE_CANDIDATE_LIMIT) truncated = true
+      ).bind(userId, ...chunk).all<{ note_id: string; name: string; color: string | null }>()
+      tagRows.push(...tagResult.results)
+    }
+    if (linkOverflow) truncated = true
     const seen = new Set<string>()
-    for (const link of linkResult.results.slice(0, GRAPH_EDGE_CANDIDATE_LIMIT)) {
+    for (const link of linkRows.slice(0, GRAPH_EDGE_CANDIDATE_LIMIT)) {
       if (link.target_note_id === null) {
         if (!includeUnresolved || unresolved.size >= 50 && !unresolved.has(link.target_key)) continue
         const current = unresolved.get(link.target_key) ?? {
@@ -538,7 +555,7 @@ searchRoutes.get('/graph', requireAuth, async (c) => {
       seen.add(key)
       edges.push({ source: link.source_note_id, target: link.target_note_id })
     }
-    for (const item of tagResult.results) {
+    for (const item of tagRows) {
       const values = tagsByNote.get(item.note_id) ?? []
       values.push({ name: item.name, color: item.color })
       tagsByNote.set(item.note_id, values)
