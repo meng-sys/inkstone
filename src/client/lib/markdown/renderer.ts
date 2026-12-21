@@ -645,7 +645,7 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
         } catch {
             url = null;
         }
-        if (!url || url.protocol !== 'https:' || !ALLOWED_EMBED_HOSTS.has(url.hostname)) {
+        if (!url || url.protocol !== 'https:') {
             node.remove();
             return;
         }
@@ -660,14 +660,11 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
             return;
         }
         node.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox');
-        node.setAttribute(
-            'referrerpolicy',
-            isYouTube ? 'strict-origin-when-cross-origin' : isDouyin ? 'unsafe-url' : 'no-referrer',
-        );
+        node.setAttribute('referrerpolicy', isDouyin ? 'unsafe-url' : 'strict-origin-when-cross-origin');
         node.setAttribute('loading', 'lazy');
         node.setAttribute('allow', isYouTube
             ? 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen'
-            : 'autoplay; fullscreen; picture-in-picture');
+            : 'autoplay; fullscreen; picture-in-picture; encrypted-media');
         node.setAttribute('allowfullscreen', '');
         node.setAttribute('frameborder', '0');
     }
