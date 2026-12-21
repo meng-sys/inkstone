@@ -518,7 +518,7 @@ searchRoutes.get('/graph', requireAuth, async (c) => {
         const linkResult = await c.env.DB.prepare(
           `SELECT source_note_id, target_note_id, target_key, target_title FROM links
            WHERE user_id = ? AND source_note_id IN (${placeholders})
-                ${includeUnresolved ? '' : 'AND target_note_id IS NOT NULL'}
+              ${includeUnresolved ? '' : 'AND target_note_id IS NOT NULL'}
            ORDER BY source_note_id ASC, target_key ASC LIMIT ?`,
         ).bind(userId, ...chunk, GRAPH_EDGE_CANDIDATE_LIMIT + 1).all<{
           source_note_id: string
