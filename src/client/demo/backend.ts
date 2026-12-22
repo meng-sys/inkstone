@@ -805,7 +805,13 @@ export function createDemoBackend(): DemoBackend {
     ) {
       return apiError(400, 'bad_request', 'expiresIn must be a non-negative number or null')
     }
+    if (body.includeRelated !== undefined && typeof body.includeRelated !== 'boolean') {
+      return apiError(400, 'bad_request', 'includeRelated must be a boolean')
+    }
     const existing = state.shares.get(noteId)
+    const includeRelated = typeof body.includeRelated === 'boolean'
+      ? body.includeRelated
+      : existing?.info.includeRelated ?? false
     let expiresAt = existing?.info.expiresAt ?? null
     if (body.expiresIn !== undefined) {
       expiresAt = typeof body.expiresIn === 'number' && Number.isFinite(body.expiresIn) && body.expiresIn > 0
@@ -829,6 +835,7 @@ export function createDemoBackend(): DemoBackend {
       expiresAt,
       views: existing?.info.views ?? 0,
       createdAt: existing?.info.createdAt ?? Date.now(),
+      includeRelated,
     }
     state.shares.set(noteId, { info, password })
     return c.json({ share: absoluteShare(info, c.req.url) })
@@ -849,7 +856,9 @@ export function createDemoBackend(): DemoBackend {
     const note = state.notes.get(share.info.noteId)
     if (!note || note.deletedAt !== null) return apiError(404, 'not_found', 'Shared note not found')
     share.info = { ...share.info, views: share.info.views + 1 }
-    const relatedKeys = new Set(extractWikiLinks(note.content).map((link) => link.key))
+    const relatedKeys = share.info.includeRelated
+      ? new Set(extractWikiLinks(note.content).map((link) => link.key))
+      : new Set<string>()
     const related = [...state.notes.values()]
       .filter((item) => item.id !== note.id && item.deletedAt === null && relatedKeys.has(normalizeLinkKey(item.title)))
       .slice(0, 100)

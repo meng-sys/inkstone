@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, ExternalLink, Eye, Globe, Link2, Lock, Trash2 } from 'lucide-react';
+import { Check, Copy, ExternalLink, Eye, Globe, Layers, Link2, Lock, Trash2 } from 'lucide-react';
 import { LIMITS } from '@shared/constants';
 import type { NoteSummary, ShareInfo } from '@shared/types';
 import { api, ApiError } from '../../lib/api';
@@ -38,6 +38,7 @@ export function SharePanel({ onClose, targetNote, onChanged }: {
     const [password, setPassword] = useState('');
     const [usePassword, setUsePassword] = useState(false);
     const [expiry, setExpiry] = useState('0');
+    const [includeRelated, setIncludeRelated] = useState(false);
     const [busy, setBusy] = useState<'save' | 'revoke' | null>(null);
     const [copied, setCopied] = useState(false);
     const copiedTimer = useRef(0);
@@ -64,6 +65,7 @@ export function SharePanel({ onClose, targetNote, onChanged }: {
         setPassword('');
         setUsePassword(false);
         setExpiry('0');
+        setIncludeRelated(false);
         setCopied(false);
         window.clearTimeout(copiedTimer.current);
         api.share
@@ -74,6 +76,7 @@ export function SharePanel({ onClose, targetNote, onChanged }: {
             setShare(res.share);
             setUsePassword(Boolean(res.share?.hasPassword));
             setExpiry(res.share?.expiresAt ? KEEP_CURRENT_EXPIRY : '0');
+            setIncludeRelated(Boolean(res.share?.includeRelated));
         })
             .catch((error) => {
             if (!cancelled && loadEpoch.current === epoch && noteIdRef.current === noteId)
@@ -114,12 +117,14 @@ export function SharePanel({ onClose, targetNote, onChanged }: {
             const res = await api.share.create(noteId, {
                 password: usePassword ? password || undefined : null,
                 expiresIn: expiresInForSelection(expiry),
+                includeRelated,
             });
             if (mutationEpoch.current !== epoch || noteIdRef.current !== noteId)
                 return;
             setShare(res.share);
             setPassword('');
             setExpiry(res.share.expiresAt ? KEEP_CURRENT_EXPIRY : '0');
+            setIncludeRelated(Boolean(res.share.includeRelated));
             onChanged?.();
             toast({ title: wasShared ? t("share.sharing_settings_updated") : t("share.public_link_created"), tone: 'success' });
         }
@@ -147,6 +152,7 @@ export function SharePanel({ onClose, targetNote, onChanged }: {
         const previousShare = share;
         const previousUsePassword = usePassword;
         const previousExpiry = expiry;
+        const previousIncludeRelated = includeRelated;
         loadEpoch.current++;
         busyRef.current = 'revoke';
         setBusy('revoke');
@@ -162,6 +168,7 @@ export function SharePanel({ onClose, targetNote, onChanged }: {
             setShare(null);
             setUsePassword(false);
             setExpiry('0');
+            setIncludeRelated(false);
             await api.share.remove(noteId);
             if (mutationEpoch.current !== epoch || noteIdRef.current !== noteId)
                 return;
@@ -174,6 +181,7 @@ export function SharePanel({ onClose, targetNote, onChanged }: {
             setShare(previousShare);
             setUsePassword(previousUsePassword);
             setExpiry(previousExpiry);
+            setIncludeRelated(previousIncludeRelated);
             toast({
                 title: t("common.action_failed"),
                 description: err instanceof ApiError ? err.message : String(err),
@@ -263,6 +271,15 @@ export function SharePanel({ onClose, targetNote, onChanged }: {
             })),
             ]}/>
           </Field>
+
+          <div className="flex items-center justify-between gap-4 py-1">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-[13px] font-medium">
+                <Layers size={12} className="text-[var(--text-tertiary)]"/>{t("share.include_related_pages")}</div>
+              <p className="mt-0.5 text-[11.5px] text-[var(--text-tertiary)]">{t("share.include_related_pages_description")}</p>
+            </div>
+            <Switch checked={includeRelated} disabled={busy !== null} onChange={setIncludeRelated} label={t("share.include_related_pages")}/>
+          </div>
 
           <p className="rounded-[var(--r-md)] bg-[var(--bg-inset)] px-3 py-2.5 text-[11.5px] leading-relaxed text-[var(--text-tertiary)]">{t("share.public_links_are_read_only_visitors_can_see_only_the_latest_version_of_t")}</p>
         </div>)}

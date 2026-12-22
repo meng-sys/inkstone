@@ -261,7 +261,7 @@ export function SharePage({ slug }: {
                 scrollPageToTop(pageRef.current);
                 return;
             }
-            toast({ title: '该子页未包含在本次分享中', tone: 'warning' });
+            toast({ title: t("share.related_page_not_included"), tone: 'warning' });
         }
     };
     const onContentInput = (event: React.FormEvent) => {
@@ -351,7 +351,7 @@ export function SharePage({ slug }: {
                     scrollPageToTop(pageRef.current);
                 }} className="mb-4 inline-flex max-w-full items-center gap-1.5 rounded-[var(--r-md)] bg-[var(--text-primary)] px-3 py-1.5 text-[12px] font-medium text-[var(--bg-base)] transition-opacity hover:opacity-85">
                   <span aria-hidden="true">←</span>
-                  <span className="truncate">返回索引：{note.title || t("common.untitled_note")}</span>
+                  <span className="truncate">{t("share.back_to_index_with_title", { title: note.title || t("common.untitled_note") })}</span>
                 </button>)}
               <h1 className="text-[26px] leading-[1.25] font-bold tracking-[-0.03em] text-[var(--text-primary)] md:text-[30px]">
                 {currentNote.title || t("common.untitled_note")}

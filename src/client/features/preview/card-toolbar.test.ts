@@ -13,17 +13,17 @@ function fixture(): HTMLElement {
   host.innerHTML = `
     <div class="markdown-toolbar" data-card-toolbar>
       <input data-card-search value="">
-      <details class="markdown-select" data-card-select data-select-default="全部辑数">
-        <summary><span class="markdown-select-label">全部辑数</span></summary>
-        <button data-select-option data-select-value="">全部辑数</button>
-        <button data-select-option data-select-value="第一辑">第一辑</button>
-        <button data-select-option data-select-value="第二辑">第二辑</button>
+      <details class="markdown-select" data-card-select data-select-default="All">
+        <summary><span class="markdown-select-label">All</span></summary>
+        <button data-select-option data-select-value="">All</button>
+        <button data-select-option data-select-value="Group 1">Group 1</button>
+        <button data-select-option data-select-value="Group 2">Group 2</button>
       </details>
-      <button data-card-action="reset">重置</button>
+      <button data-card-action="reset">Reset</button>
     </div>
     <div class="markdown-cards">
-      <a class="markdown-card" data-card-groups="第一辑" data-wikilink="note-a">Alpha 水墨</a>
-      <a class="markdown-card" data-card-groups="第二辑" data-wikilink="note-b">Beta 像素</a>
+      <a class="markdown-card" data-card-groups="Group 1" data-wikilink="note-a">Alpha Ink</a>
+      <a class="markdown-card" data-card-groups="Group 2" data-wikilink="note-b">Beta Pixel</a>
     </div>
   `
   document.body.replaceChildren(host)
@@ -37,17 +37,17 @@ describe('card toolbar helpers shared by Preview and SharePage', () => {
     const search = host.querySelector<HTMLInputElement>('[data-card-search]')!
     const cards = [...host.querySelectorAll<HTMLElement>('.markdown-card')]
 
-    const firstGroup = host.querySelector<HTMLButtonElement>('[data-select-value="第一辑"]')!
+    const firstGroup = host.querySelector<HTMLButtonElement>('[data-select-value="Group 1"]')!
     selectCardToolbarOption(firstGroup, host)
     expect(cards.map((card) => card.hidden)).toEqual([false, true])
-    expect(toolbar?.getAttribute('data-filter-group')).toBe('第一辑')
-    expect(host.querySelector('.markdown-select-label')?.textContent).toBe('第一辑')
+    expect(toolbar?.getAttribute('data-filter-group')).toBe('Group 1')
+    expect(host.querySelector('.markdown-select-label')?.textContent).toBe('Group 1')
 
-    search.value = '不存在'
+    search.value = 'missing'
     applyCardToolbarFilter(host, toolbar)
     expect(cards.every((card) => card.hidden)).toBe(true)
 
-    search.value = '像素'
+    search.value = 'Beta'
     selectCardToolbarOption(host.querySelector<HTMLButtonElement>('[data-select-value=""]')!, host)
     applyCardToolbarFilter(host, toolbar)
     expect(cards.map((card) => card.hidden)).toEqual([true, false])
@@ -55,7 +55,7 @@ describe('card toolbar helpers shared by Preview and SharePage', () => {
     resetCardToolbar(host, toolbar)
     expect(search.value).toBe('')
     expect(toolbar?.hasAttribute('data-filter-group')).toBe(false)
-    expect(host.querySelector('.markdown-select-label')?.textContent).toBe('全部辑数')
+    expect(host.querySelector('.markdown-select-label')?.textContent).toBe('All')
     expect(cards.every((card) => !card.hidden)).toBe(true)
   })
 

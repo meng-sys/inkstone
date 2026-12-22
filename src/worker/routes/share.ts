@@ -35,6 +35,7 @@ interface ShareRow {
   expires_at: number | null
   views: number
   created_at: number
+  include_related: number | null
 }
 
 function toShareInfo(row: ShareRow, origin: string): ShareInfo {
@@ -46,6 +47,7 @@ function toShareInfo(row: ShareRow, origin: string): ShareInfo {
     expiresAt: row.expires_at,
     views: row.views,
     createdAt: row.created_at,
+    includeRelated: Boolean(row.include_related),
   }
 }
 
@@ -54,7 +56,7 @@ shareManageRoutes.use('*', requireAuth)
 
 shareManageRoutes.get('/', async (c) => {
   const rows = await c.env.DB.prepare(
-    `SELECT s.slug, s.note_id, s.user_id, s.password_hash, s.expires_at, s.views, s.created_at,
+    `SELECT s.slug, s.note_id, s.user_id, s.password_hash, s.expires_at, s.views, s.created_at, s.include_related,
             n.title AS note_title, n.deleted_at
        FROM shares s JOIN notes n ON n.id = s.note_id AND n.user_id = s.user_id
       WHERE s.user_id = ?1
@@ -82,7 +84,7 @@ shareManageRoutes.get('/:noteId', async (c) => {
 shareManageRoutes.post('/:noteId', async (c) => {
   const userId = c.get('userId')
   const noteId = c.req.param('noteId')
-  const body = await readJson<{ password?: string | null; expiresIn?: number | null }>(c, JSON_BODY_LIMITS.small)
+  const body = await readJson<{ password?: string | null; expiresIn?: number | null; includeRelated?: boolean }>(c, JSON_BODY_LIMITS.small)
 
   const note = await c.env.DB.prepare(
     `SELECT id FROM notes WHERE id = ?1 AND user_id = ?2 AND deleted_at IS NULL`,
@@ -108,6 +110,10 @@ shareManageRoutes.post('/:noteId', async (c) => {
   ) {
     throw ApiError.badRequest('expiresIn must be a non-negative number or null')
   }
+  if (body.includeRelated !== undefined && typeof body.includeRelated !== 'boolean') {
+    throw ApiError.badRequest('includeRelated must be a boolean')
+  }
+  const includeRelated = body.includeRelated === true
   const expiresAt =
     typeof body.expiresIn === 'number' && body.expiresIn > 0
         ? Date.now() + Math.min(body.expiresIn, 365 * 24 * 60 * 60 * 1000)
@@ -122,11 +128,12 @@ shareManageRoutes.post('/:noteId', async (c) => {
         : null
 
   const written = await c.env.DB.prepare(
-    `INSERT INTO shares (slug, note_id, user_id, password_hash, expires_at, views, created_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)
+    `INSERT INTO shares (slug, note_id, user_id, password_hash, expires_at, views, created_at, include_related)
+     VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7)
      ON CONFLICT(note_id) DO UPDATE SET
-       password_hash = CASE WHEN ?7 = 1 THEN excluded.password_hash ELSE shares.password_hash END,
-       expires_at = CASE WHEN ?8 = 1 THEN excluded.expires_at ELSE shares.expires_at END
+       password_hash = CASE WHEN ?8 = 1 THEN excluded.password_hash ELSE shares.password_hash END,
+       expires_at = CASE WHEN ?9 = 1 THEN excluded.expires_at ELSE shares.expires_at END,
+       include_related = CASE WHEN ?10 = 1 THEN excluded.include_related ELSE shares.include_related END
      WHERE shares.user_id = excluded.user_id`,
   )
     .bind(
@@ -136,8 +143,10 @@ shareManageRoutes.post('/:noteId', async (c) => {
       passwordHash,
       expiresAt,
       Date.now(),
+      includeRelated ? 1 : 0,
       replacePassword ? 1 : 0,
       body.expiresIn !== undefined ? 1 : 0,
+      body.includeRelated !== undefined ? 1 : 0,
     )
     .run()
   if (!written.meta.changes) throw new ApiError(409, 'conflict', 'Share state changed. Refresh and try again')
@@ -248,24 +257,26 @@ shareRoutes.post('/:slug', async (c) => {
     })
   }
 
-  const { results: relatedRows } = await c.env.DB.prepare(
-    `SELECT n.title, n.content, n.created_at, n.updated_at
-       FROM notes n
-      WHERE n.user_id = ?1 AND n.deleted_at IS NULL AND n.id != ?2
-        AND n.id IN (
-          SELECT l.target_note_id FROM links l
-           WHERE l.source_note_id = ?2 AND l.user_id = ?1 AND l.target_note_id IS NOT NULL
-        )
-      ORDER BY n.created_at ASC, n.id ASC
-      LIMIT 100`,
-  )
-    .bind(share.user_id, share.note_id)
-    .all<{
-      title: string
-      content: string
-      created_at: number
-      updated_at: number
-    }>()
+  const { results: relatedRows } = share.include_related
+    ? await c.env.DB.prepare(
+        `SELECT n.title, n.content, n.created_at, n.updated_at
+           FROM notes n
+          WHERE n.user_id = ?1 AND n.deleted_at IS NULL AND n.id != ?2
+            AND n.id IN (
+              SELECT l.target_note_id FROM links l
+               WHERE l.source_note_id = ?2 AND l.user_id = ?1 AND l.target_note_id IS NOT NULL
+            )
+          ORDER BY n.created_at ASC, n.id ASC
+          LIMIT 100`,
+      )
+        .bind(share.user_id, share.note_id)
+        .all<{
+          title: string
+          content: string
+          created_at: number
+          updated_at: number
+        }>()
+    : { results: [] as Array<{ title: string; content: string; created_at: number; updated_at: number }> }
 
   const body_: PublicNote = {
     title: note.title,

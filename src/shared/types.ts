@@ -469,6 +469,7 @@ export interface ShareInfo {
   expiresAt: number | null
   views: number
   createdAt: number
+  includeRelated: boolean
 }
 
 export interface ShareListItem extends ShareInfo {
@@ -491,7 +492,6 @@ export interface PublicNote {
   author: { name: string; avatarUrl: string }
   site: { name: string }
   share: { slug: string }
-  /** Directly linked notes (C-lite: shared index notes can open their child pages). */
   related?: PublicRelatedNote[]
 }
 
