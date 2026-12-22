@@ -198,17 +198,32 @@ filesRoutes.get('/:id', async (c) => {
   let allowed = Boolean(userId && userId === row.user_id)
   if (!allowed && isValidSlug(shareSlug)) {
     const share = await c.env.DB.prepare(
-      `SELECT s.slug, s.password_hash, n.content
+      `SELECT s.slug, s.note_id, s.password_hash, n.content
          FROM shares s
          JOIN notes n ON n.id = s.note_id AND n.user_id = s.user_id
         WHERE s.slug = ?1 AND s.user_id = ?2 AND n.deleted_at IS NULL
           AND (s.expires_at IS NULL OR s.expires_at > ?3)`,
     )
       .bind(shareSlug, row.user_id, Date.now())
-      .first<{ slug: string; password_hash: string | null; content: string }>()
+      .first<{ slug: string; note_id: string; password_hash: string | null; content: string }>()
+    let allowedContent = Boolean(share && extractAttachmentIds(share.content).includes(row.id))
+    if (share && !allowedContent) {
+      const { results: relatedNotes } = await c.env.DB.prepare(
+        `SELECT n.content FROM notes n
+          WHERE n.user_id = ?1 AND n.deleted_at IS NULL AND n.id != ?2
+            AND n.id IN (
+              SELECT l.target_note_id FROM links l
+               WHERE l.source_note_id = ?2 AND l.user_id = ?1 AND l.target_note_id IS NOT NULL
+            )
+          LIMIT 100`,
+      )
+        .bind(row.user_id, share.note_id)
+        .all<{ content: string }>()
+      allowedContent = relatedNotes.some((related) => extractAttachmentIds(related.content).includes(row.id))
+    }
     allowed = Boolean(
       share &&
-        extractAttachmentIds(share.content).includes(row.id) &&
+        allowedContent &&
         (!share.password_hash ||
           (await verifyShareAssetSession(
             c.env.DB,

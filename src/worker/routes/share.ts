@@ -248,6 +248,25 @@ shareRoutes.post('/:slug', async (c) => {
     })
   }
 
+  const { results: relatedRows } = await c.env.DB.prepare(
+    `SELECT n.title, n.content, n.created_at, n.updated_at
+       FROM notes n
+      WHERE n.user_id = ?1 AND n.deleted_at IS NULL AND n.id != ?2
+        AND n.id IN (
+          SELECT l.target_note_id FROM links l
+           WHERE l.source_note_id = ?2 AND l.user_id = ?1 AND l.target_note_id IS NOT NULL
+        )
+      ORDER BY n.created_at ASC, n.id ASC
+      LIMIT 100`,
+  )
+    .bind(share.user_id, share.note_id)
+    .all<{
+      title: string
+      content: string
+      created_at: number
+      updated_at: number
+    }>()
+
   const body_: PublicNote = {
     title: note.title,
     content: note.content,
@@ -256,6 +275,12 @@ shareRoutes.post('/:slug', async (c) => {
     author: { name: note.name, avatarUrl: note.avatar_url },
     site: { name: note.name || c.env.APP_NAME || 'Inkstone' },
     share: { slug },
+    related: relatedRows.map((row) => ({
+      title: row.title,
+      content: row.content,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    })),
   }
   return c.json(body_)
 })

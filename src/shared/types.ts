@@ -476,6 +476,13 @@ export interface ShareListItem extends ShareInfo {
   deletedAt: number | null
 }
 
+export interface PublicRelatedNote {
+  title: string
+  content: string
+  updatedAt: number
+  createdAt: number
+}
+
 export interface PublicNote {
   title: string
   content: string
@@ -484,6 +491,8 @@ export interface PublicNote {
   author: { name: string; avatarUrl: string }
   site: { name: string }
   share: { slug: string }
+  /** Directly linked notes (C-lite: shared index notes can open their child pages). */
+  related?: PublicRelatedNote[]
 }
 
 

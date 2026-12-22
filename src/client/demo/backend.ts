@@ -849,6 +849,16 @@ export function createDemoBackend(): DemoBackend {
     const note = state.notes.get(share.info.noteId)
     if (!note || note.deletedAt !== null) return apiError(404, 'not_found', 'Shared note not found')
     share.info = { ...share.info, views: share.info.views + 1 }
+    const relatedKeys = new Set(extractWikiLinks(note.content).map((link) => link.key))
+    const related = [...state.notes.values()]
+      .filter((item) => item.id !== note.id && item.deletedAt === null && relatedKeys.has(normalizeLinkKey(item.title)))
+      .slice(0, 100)
+      .map((item) => ({
+        title: item.title,
+        content: item.content,
+        updatedAt: item.updatedAt,
+        createdAt: item.createdAt,
+      }))
     const response: PublicNote = {
       title: note.title,
       content: note.content,
@@ -857,6 +867,7 @@ export function createDemoBackend(): DemoBackend {
       author: { name: state.user.name, avatarUrl: state.user.avatarUrl },
       site: { name: 'Inkstone Demo' },
       share: { slug: share.info.slug },
+      related,
     }
     return c.json(response)
   })

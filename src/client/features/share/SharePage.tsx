@@ -5,7 +5,8 @@ import type { PublicNote } from '@shared/types';
 import { api, ApiError } from '../../lib/api';
 import { fullTime } from '../../lib/time';
 import { readingMinutes, countText } from '@shared/markdown-utils';
-import { renderMarkdown } from '../../lib/markdown/renderer';
+import { parseWikiTarget, renderMarkdown } from '../../lib/markdown/renderer';
+import { decodeDataValue } from '../../lib/markdown/data-attr';
 import { enhancePreview, renderPendingMermaid, resetMermaidNode, toggleCodeBlockCollapse } from '../../lib/markdown/enhance';
 import { Avatar, Button, Logo } from '../../components/primitives';
 import { Input } from '../../components/form';
@@ -13,6 +14,13 @@ import { LoadingBlock } from '../../components/feedback';
 import { Tooltip } from '../../components/overlay';
 import { useUi } from '../../store/ui';
 import { moveMarkdownTabFocus, selectMarkdownTab } from '../preview/markdown-tabs';
+import {
+  applyCardToolbarFilter,
+  closeOpenCardSelects,
+  pickRandomCard,
+  resetCardToolbar,
+  selectCardToolbarOption,
+} from '../preview/card-toolbar';
 import { t, useLocale } from "../../lib/i18n";
 
 export function SharePage({ slug }: {
@@ -20,6 +28,7 @@ export function SharePage({ slug }: {
 }) {
     const locale = useLocale();
     const [note, setNote] = useState<PublicNote | null>(null);
+    const [activeTitle, setActiveTitle] = useState<string | null>(null);
     const [needPassword, setNeedPassword] = useState(false);
     const [password, setPassword] = useState('');
     const [error, setError] = useState<string | null>(null);
@@ -27,6 +36,7 @@ export function SharePage({ slug }: {
     const [dark, setDark] = useState(() => document.documentElement.dataset.theme === 'dark');
     const toast = useUi((s) => s.toast);
     const hostRef = useRef<HTMLDivElement>(null);
+    const pageRef = useRef<HTMLDivElement>(null);
     const requestRef = useRef<AbortController | null>(null);
     const enhancementRevisionRef = useRef(0);
     const copyResetTimersRef = useRef(new Map<HTMLElement, number>());
@@ -43,6 +53,7 @@ export function SharePage({ slug }: {
             if (controller.signal.aborted)
                 return;
             setNote(result);
+            setActiveTitle(null);
             setNeedPassword(false);
             setPassword('');
             const title = `${result.title || t("common.untitled_note")} · ${result.site.name}`;
@@ -84,15 +95,38 @@ export function SharePage({ slug }: {
             appliedTitleRef.current = null;
         };
     }, [load]);
-    const rendered = useMemo(() => {
+    const currentNote = useMemo(() => {
         if (!note)
             return null;
-        const result = renderMarkdown(note.content);
+        if (!activeTitle)
+            return note;
+        const related = note.related?.find((item) => item.title === activeTitle);
+        if (!related)
+            return note;
+        return {
+            ...note,
+            title: related.title,
+            content: related.content,
+            createdAt: related.createdAt,
+            updatedAt: related.updatedAt,
+        };
+    }, [note, activeTitle]);
+    useEffect(() => {
+        if (!note || !currentNote)
+            return;
+        const title = `${currentNote.title || t("common.untitled_note")} · ${note.site.name}`;
+        document.title = title;
+        appliedTitleRef.current = title;
+    }, [note, currentNote]);
+    const rendered = useMemo(() => {
+        if (!currentNote)
+            return null;
+        const result = renderMarkdown(currentNote.content);
         return {
             ...result,
-            html: addShareAccess(result.html, note.share.slug),
+            html: addShareAccess(result.html, currentNote.share.slug),
         };
-    }, [note, locale]);
+    }, [currentNote, locale]);
     const htmlObj = useMemo(() => ({ __html: rendered?.html ?? '' }), [rendered]);
     useEffect(() => {
         if (!rendered || !hostRef.current)
@@ -119,6 +153,8 @@ export function SharePage({ slug }: {
     }, []);
     const onContentClick = (event: React.MouseEvent) => {
         const target = event.target as HTMLElement;
+        if (!target.closest('.markdown-select'))
+            closeOpenCardSelects(hostRef.current);
         const mermaidRetry = target.closest<HTMLElement>('[data-mermaid-retry]');
         if (mermaidRetry) {
             const block = mermaidRetry.closest<HTMLElement>('[data-mermaid]');
@@ -167,10 +203,98 @@ export function SharePage({ slug }: {
         if (tabButton) {
             event.preventDefault();
             selectMarkdownTab(tabButton);
+            return;
+        }
+        const selectOption = target.closest<HTMLButtonElement>('[data-select-option]');
+        if (selectOption) {
+            event.preventDefault();
+            selectCardToolbarOption(selectOption, hostRef.current);
+            return;
+        }
+        const cardAction = target.closest<HTMLButtonElement>('[data-card-action]');
+        if (cardAction) {
+            event.preventDefault();
+            const action = cardAction.dataset.cardAction;
+            const toolbar = cardAction.closest<HTMLElement>('.markdown-toolbar');
+            const scope = hostRef.current;
+            if (!scope)
+                return;
+            if (action === 'reset') {
+                resetCardToolbar(scope, toolbar);
+                return;
+            }
+            if (action === 'top') {
+                scrollPageToTop(pageRef.current, true);
+                return;
+            }
+            if (action === 'random') {
+                const pick = pickRandomCard(scope);
+                if (!pick)
+                    return;
+                if (pick.dataset.wikilink)
+                    pick.click();
+                else if (pick instanceof HTMLAnchorElement && pick.href)
+                    window.open(pick.href, '_blank', 'noopener,noreferrer');
+                else
+                    pick.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                return;
+            }
+            return;
+        }
+        const wikilink = target.closest<HTMLElement>('[data-wikilink]');
+        if (wikilink) {
+            event.preventDefault();
+            if (!note)
+                return;
+            const parsed = parseWikiTarget(decodeDataValue(wikilink.dataset.wikilink));
+            const targetTitle = parsed.noteTitle;
+            if (!targetTitle)
+                return;
+            if (targetTitle === note.title) {
+                setActiveTitle(null);
+                scrollPageToTop(pageRef.current);
+                return;
+            }
+            const related = note.related?.find((item) => item.title === targetTitle);
+            if (related) {
+                setActiveTitle(related.title);
+                scrollPageToTop(pageRef.current);
+                return;
+            }
+            toast({ title: '该子页未包含在本次分享中', tone: 'warning' });
         }
     };
+    const onContentInput = (event: React.FormEvent) => {
+        const input = (event.target as HTMLElement).closest<HTMLInputElement>('[data-card-search]');
+        if (!input)
+            return;
+        applyCardToolbarFilter(hostRef.current, input.closest<HTMLElement>('.markdown-toolbar'));
+    };
     const onContentKeyDown = (event: React.KeyboardEvent) => {
-        const tab = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-tab-button]');
+        const target = event.target as HTMLElement;
+        if (target instanceof HTMLInputElement && target.matches('[data-card-search]') && event.key === 'Escape') {
+            event.preventDefault();
+            target.value = '';
+            applyCardToolbarFilter(hostRef.current, target.closest<HTMLElement>('.markdown-toolbar'));
+            return;
+        }
+        const typing = Boolean(target.closest('input, textarea, select, [contenteditable="true"]'));
+        if (event.key === '/' && !typing && !event.metaKey && !event.ctrlKey && !event.altKey) {
+            const search = hostRef.current?.querySelector<HTMLInputElement>('[data-card-search]');
+            if (search) {
+                event.preventDefault();
+                search.focus();
+                search.select();
+            }
+            return;
+        }
+        const wikilink = target.closest<HTMLElement>('[data-wikilink]');
+        if (wikilink && (event.key === 'Enter' || event.key === ' ')) {
+            event.preventDefault();
+            wikilink.click();
+            return;
+        }
+        const tab = target.closest<HTMLButtonElement>('[data-tab-button]');
         if (tab && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
             event.preventDefault();
             moveMarkdownTabFocus(tab, event.key);
@@ -181,8 +305,8 @@ export function SharePage({ slug }: {
         setDark(next);
         document.documentElement.dataset.theme = next ? 'dark' : 'light';
     };
-    const stats = note ? countText(note.content) : null;
-    return (<div className="h-full overflow-y-auto overscroll-contain bg-[var(--bg-base)]">
+    const stats = currentNote ? countText(currentNote.content) : null;
+    return (<div ref={pageRef} className="h-full overflow-y-auto overscroll-contain bg-[var(--bg-base)]">
       <header className="sticky top-0 z-10 border-b border-[var(--border-subtle)] bg-[var(--bg-base)]/85 pt-[env(safe-area-inset-top)] backdrop-blur">
         <div className="mx-auto flex h-12 max-w-[860px] items-center gap-3 px-4 md:px-5">
           <span className="flex items-center gap-1.5 text-[var(--accent)]">
@@ -220,10 +344,17 @@ export function SharePage({ slug }: {
           </div>) : error ? (<div className="mx-auto max-w-[380px] pt-[18vh] text-center">
             <h1 className="text-[16px] font-semibold text-[var(--text-primary)]">{t("share.content_unavailable")}</h1>
             <p role="alert" className="mt-2 text-[13px] leading-relaxed text-[var(--text-tertiary)]">{error}</p>
-          </div>) : note ? (<article className="pt-7 md:pt-10">
+          </div>) : note && currentNote ? (<article className="pt-7 md:pt-10">
             <header className="mb-6 md:mb-8">
+              {activeTitle && (<button type="button" onClick={() => {
+                    setActiveTitle(null);
+                    scrollPageToTop(pageRef.current);
+                }} className="mb-4 inline-flex max-w-full items-center gap-1.5 rounded-[var(--r-md)] bg-[var(--text-primary)] px-3 py-1.5 text-[12px] font-medium text-[var(--bg-base)] transition-opacity hover:opacity-85">
+                  <span aria-hidden="true">←</span>
+                  <span className="truncate">返回索引：{note.title || t("common.untitled_note")}</span>
+                </button>)}
               <h1 className="text-[26px] leading-[1.25] font-bold tracking-[-0.03em] text-[var(--text-primary)] md:text-[30px]">
-                {note.title || t("common.untitled_note")}
+                {currentNote.title || t("common.untitled_note")}
               </h1>
               <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] text-[var(--text-quaternary)]">
                 <span className="flex items-center gap-1.5">
@@ -231,7 +362,7 @@ export function SharePage({ slug }: {
                   {note.author.name}
                 </span>
                 <span>·</span>
-                <span>{fullTime(note.updatedAt)}</span>
+                <span>{fullTime(currentNote.updatedAt)}</span>
                 {stats && (<>
                     <span>·</span>
                     <span>{stats.words}{t("common.words")}</span>
@@ -241,7 +372,7 @@ export function SharePage({ slug }: {
               </div>
             </header>
 
-            <div ref={hostRef} onClick={onContentClick} onKeyDown={onContentKeyDown} className="ink-prose" style={{ maxWidth: 'none' }} dangerouslySetInnerHTML={htmlObj}/>
+            <div ref={hostRef} onClick={onContentClick} onInput={onContentInput} onKeyDown={onContentKeyDown} className="ink-prose" style={{ maxWidth: 'none' }} dangerouslySetInnerHTML={htmlObj}/>
 
             <footer className="mt-16 border-t border-[var(--border-subtle)] pt-6 text-center">
               <a href="/" className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--text-quaternary)] transition-colors hover:text-[var(--accent)]">
@@ -250,6 +381,14 @@ export function SharePage({ slug }: {
           </article>) : null}
       </main>
     </div>);
+}
+function scrollPageToTop(page: HTMLElement | null, smooth = false): void {
+    if (!page)
+        return;
+    if (typeof page.scrollTo === 'function')
+        page.scrollTo({ top: 0, behavior: smooth ? 'smooth' : 'auto' });
+    else
+        page.scrollTop = 0;
 }
 function addShareAccess(html: string, slug: string): string {
     const template = document.createElement('template');
