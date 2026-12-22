@@ -104,4 +104,87 @@ describe('markdown cards', () => {
     expect(html).toContain('poster="https://example.com/poster.jpg"')
     expect(html).toContain('preload="metadata"')
   })
+
+  it('renders pill-style tabs with clickable buttons', () => {
+    const source = [
+      '::: tabs pills',
+      '@tab 绘画插画',
+      '绘画插画内容',
+      '@tab 手工定格',
+      '手工定格内容',
+      ':::',
+    ].join('\n')
+
+    const html = renderMarkdown(source).html
+
+    expect(html).toContain('class="markdown-tabs markdown-tabs-pills"')
+    expect(html).toContain('role="tab"')
+    expect(html).toContain('data-tab-button="0"')
+    expect(html).toContain('data-tab-button="1"')
+    expect(html).toContain('绘画插画内容')
+  })
+
+  it('supports card groups inside pill tabs', () => {
+    const source = [
+      '::: tabs pills',
+      '@tab 绘画插画',
+      '::: cards',
+      '@card 卡片A | 关键词 | #123456 | [[001_A]]',
+      '![图A](https://example.com/a.webp)',
+      ':::',
+      '@tab 手工定格',
+      '::: cards',
+      '@card 卡片B | 关键词 | #abcdef',
+      '![图B](https://example.com/b.webp)',
+      ':::',
+      ':::',
+    ].join('\n')
+
+    const html = renderMarkdown(source).html
+
+    expect(html).toContain('markdown-tabs-pills')
+    expect(html.match(/class="markdown-cards"/g)).toHaveLength(2)
+    expect(html).toContain('卡片A')
+    expect(html).toContain('卡片B')
+  })
+
+  it('renders search, select, and button toolbar components with card groups', () => {
+    const source = [
+      '::: toolbar',
+      '@search 搜索画风、材质、关键词',
+      '@select 全部辑数 | 第一辑 | 第二辑',
+      '@button 随机看看 | #random | primary',
+      '@button 重置筛选 | #reset',
+      '@button 外部参考 | https://example.com',
+      '@button 查看笔记 | [[001_示例笔记]]',
+      ':::',
+      '',
+      '::: cards',
+      '@card 卡片A | 关键词A | #123456 | https://example.com/a | 第一辑',
+      '![图A](https://example.com/a.webp)',
+      '@card 卡片B | 关键词B | #abcdef | [[001_B]] | 第一辑, 本次新增',
+      '![图B](https://example.com/b.webp)',
+      ':::',
+    ].join('\n')
+
+    const html = renderMarkdown(source).html
+
+    expect(html).toContain('data-card-search')
+    expect(html).toContain('type="search"')
+    expect(html).toContain('placeholder="搜索画风、材质、关键词"')
+    expect(html).toContain('data-card-select')
+    expect(html).toContain('data-select-option="第一辑"')
+    expect(html).toContain('data-select-option="第二辑"')
+    expect(html).toContain('data-card-action="random"')
+    expect(html).toContain('data-card-action="reset"')
+    expect(html).toContain('href="https://example.com"')
+    expect(html).toContain('data-card-groups="第一辑"')
+    expect(html).toContain('data-card-groups="第一辑|本次新增"')
+  })
+
+  it('rejects unsafe input types in raw HTML', () => {
+    const html = renderMarkdown('<input type="password" value="secret">').html
+    expect(html).not.toContain('password')
+    expect(html).not.toContain('secret')
+  })
 })

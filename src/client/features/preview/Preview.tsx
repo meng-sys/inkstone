@@ -217,8 +217,20 @@ export const Preview = memo(function Preview({
   }, [committedHtml, onInitialRender, onRendered, scrollerRef])
 
 
+  const onInput = (event: React.FormEvent) => {
+    const input = (event.target as HTMLElement).closest<HTMLInputElement>('[data-card-search]')
+    if (!input) return
+    applyCardToolbarFilter(hostRef.current, input.closest<HTMLElement>('.markdown-toolbar'))
+  }
+
   const onClick = (event: React.MouseEvent) => {
     const target = event.target as HTMLElement
+
+    if (!target.closest('.markdown-select')) {
+      hostRef.current?.querySelectorAll<HTMLDetailsElement>('details.markdown-select[open]').forEach((details) => {
+        details.open = false
+      })
+    }
 
     const mermaidRetry = target.closest<HTMLElement>('[data-mermaid-retry]')
     if (mermaidRetry) {
@@ -301,6 +313,53 @@ export const Preview = memo(function Preview({
       return
     }
 
+    const selectOption = target.closest<HTMLButtonElement>('[data-select-option]')
+    if (selectOption) {
+      event.preventDefault()
+      const details = selectOption.closest<HTMLDetailsElement>('details[data-card-select]')
+      const toolbar = selectOption.closest<HTMLElement>('.markdown-toolbar')
+      const value = selectOption.dataset.selectValue ?? ''
+      toolbar?.setAttribute('data-filter-group', value)
+      if (details) {
+        details.open = false
+        details.querySelectorAll<HTMLButtonElement>('[data-select-option]').forEach((option) => {
+          option.dataset.selected = option === selectOption ? 'true' : 'false'
+        })
+        const label = details.querySelector<HTMLElement>('.markdown-select-label')
+        if (label) label.textContent = selectOption.textContent?.trim() ?? ''
+      }
+      applyCardToolbarFilter(hostRef.current, toolbar)
+      return
+    }
+
+    const cardAction = target.closest<HTMLButtonElement>('[data-card-action]')
+    if (cardAction) {
+      event.preventDefault()
+      const action = cardAction.dataset.cardAction
+      const toolbar = cardAction.closest<HTMLElement>('.markdown-toolbar')
+      const scope = hostRef.current
+      if (!scope) return
+      if (action === 'reset') {
+        resetCardToolbar(scope, toolbar)
+        return
+      }
+      if (action === 'top') {
+        scrollerRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+        return
+      }
+      if (action === 'random') {
+        const cards = Array.from(scope.querySelectorAll<HTMLElement>('.markdown-card'))
+          .filter((card) => !card.hidden && !card.closest<HTMLElement>('[data-tab-panel][hidden]'))
+        if (!cards.length) return
+        const pick = cards[Math.floor(Math.random() * cards.length)]!
+        if (pick.dataset.wikilink) pick.click()
+        else if (pick instanceof HTMLAnchorElement && pick.href) window.open(pick.href, '_blank', 'noopener,noreferrer')
+        else pick.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        return
+      }
+      return
+    }
+
     const wikilink = target.closest<HTMLElement>('[data-wikilink]')
     if (wikilink) {
       event.preventDefault()
@@ -368,13 +427,30 @@ export const Preview = memo(function Preview({
   }
 
   const onKeyDown = (event: React.KeyboardEvent) => {
-    const tab = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-tab-button]')
-    if (tab && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+    const target = event.target as HTMLElement
+    if (target instanceof HTMLInputElement && target.matches('[data-card-search]') && event.key === 'Escape') {
       event.preventDefault()
-      moveMarkdownTabFocus(tab, event.key)
+      target.value = ''
+      applyCardToolbarFilter(hostRef.current, target.closest<HTMLElement>('.markdown-toolbar'))
       return
     }
-    const interactiveLink = (event.target as HTMLElement).closest<HTMLElement>(
+    const typing = Boolean(target.closest('input, textarea, select, [contenteditable="true"]'))
+    if (event.key === '/' && !typing && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      const search = hostRef.current?.querySelector<HTMLInputElement>('[data-card-search]')
+      if (search) {
+        event.preventDefault()
+        search.focus()
+        search.select()
+        return
+      }
+    }
+    const tabButtonTarget = target.closest<HTMLButtonElement>('[data-tab-button]')
+    if (tabButtonTarget && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+      event.preventDefault()
+      moveMarkdownTabFocus(tabButtonTarget, event.key)
+      return
+    }
+    const interactiveLink = target.closest<HTMLElement>(
       '[data-wikilink], [data-block-ref], [data-tag]',
     )
     if (interactiveLink && (event.key === 'Enter' || event.key === ' ')) {
@@ -393,6 +469,7 @@ export const Preview = memo(function Preview({
       <div
         ref={hostRef}
         onClick={onClick}
+        onInput={onInput}
         onKeyDown={onKeyDown}
         data-font={settings.appearance.proseFont}
         data-preview-content
@@ -402,6 +479,43 @@ export const Preview = memo(function Preview({
     </div>
   )
 })
+
+function normalizeCardSearch(value: string): string {
+  return value.toLocaleLowerCase().replace(/\s+/g, ' ').trim()
+}
+
+function applyCardToolbarFilter(host: HTMLElement | null, toolbar: HTMLElement | null): void {
+  if (!host) return
+  const scope = toolbar?.closest<HTMLElement>('.ink-prose') ?? host
+  const search = scope.querySelector<HTMLInputElement>('[data-card-search]')
+  const query = normalizeCardSearch(search?.value ?? '')
+  const activeToolbar = toolbar ?? scope.querySelector<HTMLElement>('[data-card-toolbar]')
+  const group = activeToolbar?.getAttribute('data-filter-group') ?? ''
+  scope.querySelectorAll<HTMLElement>('.markdown-card').forEach((card) => {
+    const groups = (card.getAttribute('data-card-groups') ?? '').split('|').filter(Boolean)
+    const haystack = normalizeCardSearch(`${card.textContent ?? ''} ${groups.join(' ')}`)
+    const matchesQuery = !query || haystack.includes(query)
+    const matchesGroup = !group || groups.includes(group)
+    card.hidden = !(matchesQuery && matchesGroup)
+  })
+}
+
+function resetCardToolbar(scope: HTMLElement, toolbar: HTMLElement | null): void {
+  scope.querySelectorAll<HTMLInputElement>('[data-card-search]').forEach((input) => {
+    input.value = ''
+  })
+  scope.querySelectorAll<HTMLDetailsElement>('details[data-card-select]').forEach((details) => {
+    details.open = false
+    const defaultValue = details.dataset.selectDefault ?? ''
+    const label = details.querySelector<HTMLElement>('.markdown-select-label')
+    if (label) label.textContent = defaultValue
+    details.querySelectorAll<HTMLButtonElement>('[data-select-option]').forEach((option, optionIndex) => {
+      option.dataset.selected = optionIndex === 0 ? 'true' : 'false'
+    })
+    details.closest<HTMLElement>('.markdown-toolbar')?.removeAttribute('data-filter-group')
+  })
+  applyCardToolbarFilter(scope, toolbar)
+}
 
 function scrollToWikiTarget(
   hostRef: RefObject<HTMLDivElement | null>,

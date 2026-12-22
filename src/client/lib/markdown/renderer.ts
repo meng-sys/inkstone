@@ -108,7 +108,7 @@ md.renderer.rules.front_matter = (tokens, index) => {
 };
 md.block.ruler.before('fence', 'modern_container', (state, startLine, endLine, silent) => {
     const source = blockLine(state, startLine);
-    const legacyMatch = /^(:{3,})[ \t]+(details|tabs|cards)\b(?:[ \t]+(.*))?$/.exec(source);
+    const legacyMatch = /^(:{3,})[ \t]+(details|tabs|cards|toolbar)\b(?:[ \t]+(.*))?$/.exec(source);
     const directiveMatch = /^(:{3,})\{(tab-set)\}[ \t]*(.*)$/.exec(source);
     if (!legacyMatch && !directiveMatch)
         return false;
@@ -119,8 +119,8 @@ md.block.ruler.before('fence', 'modern_container', (state, startLine, endLine, s
     if (silent)
         return true;
     const kind = legacyMatch?.[2] ?? directiveMatch![2]!;
+    const rawInfo = (legacyMatch?.[3] ?? '').trim();
     if (kind === 'details') {
-        const rawInfo = (legacyMatch?.[3] ?? '').trim();
         const open = /^(?:open|\+)\b/.test(rawInfo);
         const title = stripBracketTitle(rawInfo.replace(/^(?:open|\+)\b[ \t]*/, '')) || t("markdown.details");
         const openToken = state.push('details_open', 'details', 1);
@@ -156,6 +156,17 @@ md.block.ruler.before('fence', 'modern_container', (state, startLine, endLine, s
         });
         state.push('cards_close', 'div', -1).block = true;
     }
+    else if (kind === 'toolbar') {
+        const items = findToolbarItems(state, startLine + 1, end);
+        if (!items.length) {
+            state.line = end + 1;
+            return true;
+        }
+        const toolbarToken = state.push('toolbar', 'div', 0);
+        toolbarToken.block = true;
+        toolbarToken.map = [startLine, end + 1];
+        toolbarToken.meta = { items };
+    }
     else {
         const tabs = findTabSegments(state, startLine + 1, end);
         if (!tabs.length) {
@@ -165,10 +176,11 @@ md.block.ruler.before('fence', 'modern_container', (state, startLine, endLine, s
         const env = renderEnv(state.env);
         const id = `${env.docId}-tabs-${++env.tabSequence}`;
         const selectedIndex = Math.max(0, tabs.findIndex((tab) => tab.selected));
+        const variant = /(?:^|\s)pills(?:\s|$)/i.test(rawInfo) ? 'pills' : 'tabs';
         const openToken = state.push('tabs_open', 'div', 1);
         openToken.block = true;
         openToken.map = [startLine, end + 1];
-        openToken.meta = { id, titles: tabs.map((tab) => tab.title), selectedIndex };
+        openToken.meta = { id, titles: tabs.map((tab) => tab.title), selectedIndex, variant };
         tabs.forEach((tab, tabIndex) => {
             const panelOpen = state.push('tab_panel_open', 'section', 1);
             panelOpen.block = true;
@@ -194,15 +206,17 @@ md.renderer.rules.details_summary = (tokens, index) => `<summary>${escapeHtml(to
 md.renderer.rules.details_close = () => '</details>';
 md.renderer.rules.tabs_open = (tokens, index) => {
     const sourceLine = tokens[index]!.map?.[0];
-    const { id, titles, selectedIndex } = tokens[index]!.meta as {
+    const { id, titles, selectedIndex, variant } = tokens[index]!.meta as {
         id: string;
         titles: string[];
         selectedIndex: number;
+        variant?: 'tabs' | 'pills';
     };
     const buttons = titles
         .map((title, tabIndex) => `<button type="button" role="tab" id="${id}-tab-${tabIndex}" aria-controls="${id}-panel-${tabIndex}" aria-selected="${tabIndex === selectedIndex ? 'true' : 'false'}" tabindex="${tabIndex === selectedIndex ? '0' : '-1'}" data-tab-button="${tabIndex}">${escapeHtml(title)}</button>`)
         .join('');
-    return `<div class="markdown-tabs" data-tabs${sourceLine === undefined ? '' : ` data-line="${sourceLine}"`}><div class="tab-list" role="tablist" aria-label="${escapeAttr(t("common.tabs"))}">${buttons}</div>`;
+    const className = variant === 'pills' ? 'markdown-tabs markdown-tabs-pills' : 'markdown-tabs';
+    return `<div class="${className}" data-tabs${sourceLine === undefined ? '' : ` data-line="${sourceLine}"`}><div class="tab-list" role="tablist" aria-label="${escapeAttr(t("common.tabs"))}">${buttons}</div>`;
 };
 md.renderer.rules.tabs_close = () => '</div>';
 md.renderer.rules.tab_panel_open = (tokens, index) => {
@@ -223,14 +237,61 @@ md.renderer.rules.card_open = (tokens, index) => {
     const meta = (tokens[index]?.meta ?? {}) as {
         wikilink?: string;
         href?: string;
+        groups?: string[];
     };
+    const groups = (meta.groups ?? []).filter(Boolean);
+    const groupAttr = groups.length ? ` data-card-groups="${escapeAttr(groups.join('|'))}"` : '';
     if (meta.wikilink) {
-        return `<a class="markdown-card markdown-card-link" data-wikilink="${escapeAttr(encodeDataValue(meta.wikilink))}" href="#">`;
+        return `<a class="markdown-card markdown-card-link"${groupAttr} data-wikilink="${escapeAttr(encodeDataValue(meta.wikilink))}" href="#">`;
     }
     if (meta.href) {
-        return `<a class="markdown-card markdown-card-link" href="${escapeAttr(meta.href)}" target="_blank" rel="noopener noreferrer">`;
+        return `<a class="markdown-card markdown-card-link"${groupAttr} href="${escapeAttr(meta.href)}" target="_blank" rel="noopener noreferrer">`;
     }
-    return '<article class="markdown-card">';
+    return `<article class="markdown-card"${groupAttr}>`;
+};
+type ToolbarItem = {
+    kind: 'search';
+    placeholder: string;
+} | {
+    kind: 'select';
+    label: string;
+    options: string[];
+} | {
+    kind: 'button';
+    label: string;
+    wikilink?: string;
+    href?: string;
+    action?: 'reset' | 'random' | 'top';
+    primary?: boolean;
+};
+md.renderer.rules.toolbar = (tokens, index) => {
+    const sourceLine = tokens[index]!.map?.[0];
+    const items = ((tokens[index]!.meta as { items?: ToolbarItem[] } | undefined)?.items ?? []);
+    const html = items.map((item) => {
+        if (item.kind === 'search') {
+            const label = item.placeholder || '搜索标题、关键词';
+            return `<div class="markdown-search"><svg class="markdown-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><input type="search" class="markdown-search-input" data-card-search placeholder="${escapeAttr(label)}" aria-label="${escapeAttr(label)}" autocomplete="off" spellcheck="false" /><kbd class="markdown-search-kbd" aria-hidden="true">/</kbd></div>`;
+        }
+        if (item.kind === 'select') {
+            const options = item.options.map((option, optionIndex) => {
+                const value = optionIndex === 0 ? '' : option;
+                return `<button type="button" role="menuitemradio" class="markdown-select-option" data-select-option="${escapeAttr(option)}" data-select-value="${escapeAttr(value)}" data-selected="${optionIndex === 0 ? 'true' : 'false'}">${escapeHtml(option)}</button>`;
+            }).join('');
+            return `<details class="markdown-select" data-card-select data-select-default="${escapeAttr(item.label)}"><summary class="markdown-select-trigger"><span class="markdown-select-label">${escapeHtml(item.label)}</span><svg class="markdown-select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></summary><div class="markdown-select-menu" role="menu">${options}</div></details>`;
+        }
+        const className = item.primary ? 'markdown-button markdown-button-primary' : 'markdown-button';
+        if (item.wikilink) {
+            return `<a class="${className}" data-wikilink="${escapeAttr(encodeDataValue(item.wikilink))}" href="#">${escapeHtml(item.label)}</a>`;
+        }
+        if (item.href) {
+            return `<a class="${className}" href="${escapeAttr(item.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.label)}</a>`;
+        }
+        if (item.action) {
+            return `<button type="button" class="${className}" data-card-action="${item.action}">${escapeHtml(item.label)}</button>`;
+        }
+        return `<button type="button" class="${className}">${escapeHtml(item.label)}</button>`;
+    }).join('');
+    return `<div class="markdown-toolbar" data-card-toolbar${sourceLine === undefined ? '' : ` data-line="${sourceLine}"`}>${html}</div>`;
 };
 md.renderer.rules.card_body_open = () => '<div class="markdown-card-body">';
 md.renderer.rules.card_body_close = () => '</div>';
@@ -656,6 +717,18 @@ const PURIFY_CONFIG = {
         'data-highlight-lines',
         'data-markdown-example',
         'data-markdown-example-id',
+        'data-card-search',
+        'data-card-select',
+        'data-select-default',
+        'data-select-option',
+        'data-select-value',
+        'data-selected',
+        'data-card-action',
+        'data-card-toolbar',
+        'data-card-groups',
+        'placeholder',
+        'autocomplete',
+        'spellcheck',
         'target',
         'loading',
         'decoding',
@@ -677,7 +750,7 @@ const PURIFY_CONFIG = {
         'dir',
     ],
     ADD_TAGS: ['figure', 'figcaption', 'details', 'summary', 'iframe'],
-    FORBID_TAGS: ['style', 'script', 'object', 'embed', 'form', 'input', 'link', 'base'],
+    FORBID_TAGS: ['style', 'script', 'object', 'embed', 'form', 'link', 'base'],
     FORBID_ATTR: [
         'style',
         'onerror',
@@ -693,6 +766,15 @@ const PURIFY_CONFIG = {
     ALLOW_DATA_ATTR: true,
 };
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+    if (node.nodeName === 'INPUT') {
+        const type = (node.getAttribute('type') ?? 'text').toLowerCase();
+        if (type !== 'text' && type !== 'search') {
+            node.remove();
+            return;
+        }
+        node.setAttribute('type', type);
+        node.removeAttribute('value');
+    }
     if (node.nodeName === 'A' && node.getAttribute('target')?.toLowerCase() === '_blank') {
         node.setAttribute('rel', 'noopener noreferrer');
     }
@@ -1008,7 +1090,7 @@ function findContainerEnd(state: {
         }
         if (fence)
             continue;
-        if (new RegExp(`^:{${markerLength},}(?:\\s+(?:details|tabs|cards)\\b|\\{tab-set\\})`).test(text))
+        if (new RegExp(`^:{${markerLength},}(?:\\s+(?:details|tabs|cards|toolbar)\\b|\\{tab-set\\})`).test(text))
             depth++;
         else if (new RegExp(`^:{${markerLength},}\\s*$`).test(text) && --depth === 0)
             return line;
@@ -1072,6 +1154,7 @@ function findCardSegments(state: {
     colors: string[];
     wikilink?: string;
     href?: string;
+    groups?: string[];
     start: number;
     end: number;
 }> {
@@ -1100,7 +1183,11 @@ function findCardSegments(state: {
         const keywords = parts[1] ?? '';
         const colorSource = parts[2] ?? '';
         const colors = colorSource.match(/#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})(?![0-9a-fA-F])/g) ?? [];
-        const linkRaw = parts.slice(3).join('|').trim();
+        const linkRaw = (parts[3] ?? '').trim();
+        const groupSource = (parts[4] ?? '').trim();
+        const groups = groupSource
+            ? groupSource.split(/[,，、;；]+/).map((group) => group.trim()).filter(Boolean)
+            : [];
         let wikilink: string | undefined;
         let href: string | undefined;
         if (linkRaw) {
@@ -1120,10 +1207,65 @@ function findCardSegments(state: {
             colors,
             wikilink,
             href,
+            groups,
             start: marker.line + 1,
             end: markers[index + 1]?.line ?? end,
         };
     });
+}
+function findToolbarItems(state: {
+    src: string;
+    bMarks: number[];
+    tShift: number[];
+    eMarks: number[];
+}, start: number, end: number): ToolbarItem[] {
+    const items: ToolbarItem[] = [];
+    for (let line = start; line < end; line++) {
+        const text = blockLine(state, line).trim();
+        if (!text)
+            continue;
+        const search = /^@search(?:[ \t]+(.*?))?[ \t]*$/.exec(text);
+        if (search) {
+            items.push({ kind: 'search', placeholder: search[1]?.trim() ?? '' });
+            continue;
+        }
+        const select = /^@select[ \t]+(.+?)[ \t]*$/.exec(text);
+        if (select) {
+            const parts = select[1]!.split('|').map((part) => part.trim()).filter(Boolean);
+            const label = parts[0] ?? '全部';
+            const options = Array.from(new Set([label, ...parts.slice(1)]));
+            items.push({ kind: 'select', label, options });
+            continue;
+        }
+        const button = /^@button[ \t]+(.+?)[ \t]*$/.exec(text);
+        if (!button)
+            continue;
+        const parts = button[1]!.split('|').map((part) => part.trim());
+        const label = parts[0] ?? '';
+        if (!label)
+            continue;
+        const target = parts[1] ?? '';
+        const style = (parts[2] ?? '').toLowerCase();
+        let wikilink: string | undefined;
+        let href: string | undefined;
+        let action: 'reset' | 'random' | 'top' | undefined;
+        if (target) {
+            const wiki = /^\[\[([\s\S]+)\]\]$/.exec(target);
+            if (wiki) {
+                const parsed = parseWikiTarget(wiki[1]!.trim());
+                if (parsed.raw)
+                    wikilink = parsed.raw;
+            }
+            else if (/^https?:\/\/\S+$/i.test(target)) {
+                href = target;
+            }
+            else if (/^#(reset|random|top)$/i.test(target)) {
+                action = target.slice(1).toLowerCase() as 'reset' | 'random' | 'top';
+            }
+        }
+        items.push({ kind: 'button', label, wikilink, href, action, primary: style === 'primary' || style === '主按钮' });
+    }
+    return items;
 }
 function findDirectiveTabSegments(state: {
     src: string;
