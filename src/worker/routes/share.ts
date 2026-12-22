@@ -1,6 +1,6 @@
 import { Hono, type Context } from 'hono'
 import { setCookie } from 'hono/cookie'
-import { LIMITS } from '@shared/constants'
+import { LIMITS, SITE_NAME } from '@shared/constants'
 import type { PublicNote, ShareInfo, ShareListItem } from '@shared/types'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
@@ -284,7 +284,7 @@ shareRoutes.post('/:slug', async (c) => {
     createdAt: note.created_at,
     updatedAt: note.updated_at,
     author: { name: note.name, avatarUrl: note.avatar_url },
-    site: { name: note.name || c.env.APP_NAME || 'Inkstone' },
+    site: { name: SITE_NAME },
     share: { slug },
     related: relatedRows.map((row) => ({
       title: row.title,
@@ -325,7 +325,7 @@ async function renderShareShell(
   if (!shell.ok) return shell
   let html = await shell.text()
 
-  const siteName = c.env.APP_NAME || 'Inkstone'
+  const siteName = SITE_NAME
   const expired = row?.expires_at ? row.expires_at < Date.now() : false
   const title = row && !expired && !row.password_hash ? publicShareTitle(row.title) : "Content unavailable"
   const description = row && !expired && !row.password_hash ? row.excerpt : ''

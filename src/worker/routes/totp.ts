@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import { SITE_NAME } from '@shared/constants'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { requireCurrentPassword } from '../lib/reauth'
@@ -46,7 +47,7 @@ totpRoutes.post('/setup', requireAuth, async (c) => {
     env: c.env,
     userId: user.id,
     sessionId: c.get('sessionId'),
-    issuer: c.env.APP_NAME || 'Inkstone',
+    issuer: SITE_NAME,
     account: user.login,
   }))
 })

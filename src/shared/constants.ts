@@ -2,6 +2,7 @@ import type { AccentName, UserSettings, ViewKind } from './types'
 import { version as packageVersion } from '../../package.json'
 
 export const APP_VERSION = packageVersion
+export const SITE_NAME = '\u77e5\u8bc6\u5e93'
 export const GITHUB_REPOSITORY_URL = 'https://github.com/shuaiplus/inkstone'
 export const GITHUB_PACKAGE_URL =
   'https://raw.githubusercontent.com/shuaiplus/inkstone/refs/heads/main/package.json'

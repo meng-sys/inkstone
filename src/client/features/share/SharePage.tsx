@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { KeyRound, Lock, Moon, Sun } from 'lucide-react';
-import { LIMITS } from '@shared/constants';
+import { LIMITS, SITE_NAME } from '@shared/constants';
 import type { PublicNote } from '@shared/types';
 import { api, ApiError } from '../../lib/api';
 import { fullTime } from '../../lib/time';
@@ -313,7 +313,7 @@ export function SharePage({ slug }: {
             <Logo size={15}/>
           </span>
           <span className="text-[12.5px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
-            {note?.site.name ?? 'Inkstone'}
+            {note?.site.name ?? SITE_NAME}
           </span>
           <span className="flex-1"/>
           <Tooltip label={t("share.switch_theme")} side="left">
