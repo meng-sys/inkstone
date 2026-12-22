@@ -108,7 +108,7 @@ md.renderer.rules.front_matter = (tokens, index) => {
 };
 md.block.ruler.before('fence', 'modern_container', (state, startLine, endLine, silent) => {
     const source = blockLine(state, startLine);
-    const legacyMatch = /^(:{3,})[ \t]+(details|tabs)\b(?:[ \t]+(.*))?$/.exec(source);
+    const legacyMatch = /^(:{3,})[ \t]+(details|tabs|cards)\b(?:[ \t]+(.*))?$/.exec(source);
     const directiveMatch = /^(:{3,})\{(tab-set)\}[ \t]*(.*)$/.exec(source);
     if (!legacyMatch && !directiveMatch)
         return false;
@@ -131,6 +131,30 @@ md.block.ruler.before('fence', 'modern_container', (state, startLine, endLine, s
         summary.content = title;
         state.md.block.tokenize(state, startLine + 1, end);
         state.push('details_close', 'details', -1).block = true;
+    }
+    else if (kind === 'cards') {
+        const cards = findCardSegments(state, startLine + 1, end);
+        if (!cards.length) {
+            state.line = end + 1;
+            return true;
+        }
+        const openToken = state.push('cards_open', 'div', 1);
+        openToken.block = true;
+        openToken.map = [startLine, end + 1];
+        cards.forEach((card) => {
+            const cardOpen = state.push('card_open', 'article', 1);
+            cardOpen.block = true;
+            cardOpen.map = [card.start, card.end];
+            cardOpen.meta = card;
+            const bodyOpen = state.push('card_body_open', 'div', 1);
+            bodyOpen.block = true;
+            state.md.block.tokenize(state, card.start, card.end);
+            state.push('card_body_close', 'div', -1).block = true;
+            const cardClose = state.push('card_close', 'article', -1);
+            cardClose.block = true;
+            cardClose.meta = card;
+        });
+        state.push('cards_close', 'div', -1).block = true;
     }
     else {
         const tabs = findTabSegments(state, startLine + 1, end);
@@ -190,6 +214,49 @@ md.renderer.rules.tab_panel_open = (tokens, index) => {
     return `<section class="tab-panel" role="tabpanel" id="${id}-panel-${tabIndex}" aria-labelledby="${id}-tab-${tabIndex}" data-tab-panel="${tabIndex}"${selected ? '' : ' hidden'}>`;
 };
 md.renderer.rules.tab_panel_close = () => '</section>';
+md.renderer.rules.cards_open = (tokens, index) => {
+    const sourceLine = tokens[index]!.map?.[0];
+    return `<div class="markdown-cards"${sourceLine === undefined ? '' : ` data-line="${sourceLine}"`}><div class="markdown-card-grid">`;
+};
+md.renderer.rules.cards_close = () => '</div></div>';
+md.renderer.rules.card_open = (tokens, index) => {
+    const meta = (tokens[index]?.meta ?? {}) as {
+        wikilink?: string;
+        href?: string;
+    };
+    if (meta.wikilink) {
+        return `<a class="markdown-card markdown-card-link" data-wikilink="${escapeAttr(encodeDataValue(meta.wikilink))}" href="#">`;
+    }
+    if (meta.href) {
+        return `<a class="markdown-card markdown-card-link" href="${escapeAttr(meta.href)}" target="_blank" rel="noopener noreferrer">`;
+    }
+    return '<article class="markdown-card">';
+};
+md.renderer.rules.card_body_open = () => '<div class="markdown-card-body">';
+md.renderer.rules.card_body_close = () => '</div>';
+md.renderer.rules.card_close = (tokens, index) => {
+    const meta = (tokens[index]?.meta ?? {}) as {
+        title?: string;
+        keywords?: string;
+        colors?: string[];
+        wikilink?: string;
+        href?: string;
+    };
+    const title = meta.title?.trim();
+    const keywords = meta.keywords?.trim();
+    const colors = (meta.colors ?? []).filter((color) => /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(color));
+    const dots = colors
+        .map((color) => `<svg class="markdown-card-color" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5.5" fill="${color}"></circle></svg>`)
+        .join('');
+    const metaRow = keywords || dots
+        ? `<div class="markdown-card-meta">${keywords ? `<span class="markdown-card-keywords">${escapeHtml(keywords)}</span>` : ''}${dots ? `<span class="markdown-card-colors">${dots}</span>` : ''}</div>`
+        : '';
+    const footer = title || metaRow
+        ? `<footer class="markdown-card-footer">${title ? `<div class="markdown-card-title">${escapeHtml(title)}</div>` : ''}${metaRow}</footer>`
+        : '';
+    const linked = Boolean(meta.wikilink || meta.href);
+    return `${footer}${linked ? '</a>' : '</article>'}`;
+};
 const MATH_INLINE = /^\$(?!\s)((?:[^$\\]|\\.)+?)(?<!\s)\$/;
 md.inline.ruler.before('escape', 'math_inline', (state, silent) => {
     if (state.src[state.pos] !== '$')
@@ -941,7 +1008,7 @@ function findContainerEnd(state: {
         }
         if (fence)
             continue;
-        if (new RegExp(`^:{${markerLength},}(?:\\s+(?:details|tabs)\\b|\\{tab-set\\})`).test(text))
+        if (new RegExp(`^:{${markerLength},}(?:\\s+(?:details|tabs|cards)\\b|\\{tab-set\\})`).test(text))
             depth++;
         else if (new RegExp(`^:{${markerLength},}\\s*$`).test(text) && --depth === 0)
             return line;
@@ -993,6 +1060,70 @@ function findTabSegments(state: {
         end: markers[index + 1]?.line ?? end,
         selected: false,
     }));
+}
+function findCardSegments(state: {
+    src: string;
+    bMarks: number[];
+    tShift: number[];
+    eMarks: number[];
+}, start: number, end: number): Array<{
+    title: string;
+    keywords: string;
+    colors: string[];
+    wikilink?: string;
+    href?: string;
+    start: number;
+    end: number;
+}> {
+    const markers: Array<{ line: number; raw: string }> = [];
+    let fence: { char: string; length: number } | null = null;
+    for (let line = start; line < end; line++) {
+        const text = blockLine(state, line);
+        const fenceMatch = /^(`{3,}|~{3,})/.exec(text);
+        if (fenceMatch) {
+            const marker = fenceMatch[1]!;
+            if (!fence)
+                fence = { char: marker[0]!, length: marker.length };
+            else if (marker[0] === fence.char && marker.length >= fence.length)
+                fence = null;
+            continue;
+        }
+        if (fence)
+            continue;
+        const card = /^@card(?:[ \t]+(.*?))?[ \t]*$/.exec(text);
+        if (card)
+            markers.push({ line, raw: card[1] ?? '' });
+    }
+    return markers.map((marker, index) => {
+        const parts = marker.raw.split('|').map((part) => part.trim());
+        const title = stripBracketTitle(parts[0] ?? '');
+        const keywords = parts[1] ?? '';
+        const colorSource = parts[2] ?? '';
+        const colors = colorSource.match(/#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})(?![0-9a-fA-F])/g) ?? [];
+        const linkRaw = parts.slice(3).join('|').trim();
+        let wikilink: string | undefined;
+        let href: string | undefined;
+        if (linkRaw) {
+            const wiki = /^\[\[([\s\S]+)\]\]$/.exec(linkRaw);
+            if (wiki) {
+                const target = parseWikiTarget(wiki[1]!.trim());
+                if (target.raw)
+                    wikilink = target.raw;
+            }
+            else if (/^https?:\/\/\S+$/i.test(linkRaw)) {
+                href = linkRaw;
+            }
+        }
+        return {
+            title,
+            keywords,
+            colors,
+            wikilink,
+            href,
+            start: marker.line + 1,
+            end: markers[index + 1]?.line ?? end,
+        };
+    });
 }
 function findDirectiveTabSegments(state: {
     src: string;

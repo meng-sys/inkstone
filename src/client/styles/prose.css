@@ -335,6 +335,119 @@
 .ink-prose .tab-panel { padding: 0.8em 0.9em 0.15em; }
 .ink-prose .tab-panel[hidden] { display: none; }
 
+.ink-prose .markdown-cards {
+  container-type: inline-size;
+  margin: 1em 0 1.25em;
+}
+.ink-prose .markdown-card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+.ink-prose .markdown-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-lg);
+  background: var(--bg-base);
+  box-shadow: 0 1px 2px color-mix(in oklab, var(--text-primary) 5%, transparent);
+  transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+.ink-prose .markdown-card:hover {
+  border-color: var(--border-default);
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
+}
+.ink-prose a.markdown-card-link {
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.ink-prose a.markdown-card-link:hover {
+  text-decoration: none;
+}
+.ink-prose a.markdown-card-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.ink-prose .markdown-card-body {
+  min-width: 0;
+}
+.ink-prose .markdown-card-body > :first-child { margin-top: 0; }
+.ink-prose .markdown-card-body > :last-child { margin-bottom: 0; }
+.ink-prose .markdown-card-body p,
+.ink-prose .markdown-card-body figure { margin: 0; }
+.ink-prose .markdown-card-body img,
+.ink-prose .markdown-card-body video {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  object-fit: cover;
+  background: var(--bg-inset);
+}
+.ink-prose .markdown-card-body video {
+  background: #000;
+  cursor: pointer;
+}
+.ink-prose .markdown-card-body figcaption { display: none; }
+.ink-prose .markdown-card-footer {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.38em;
+  padding: 0.68em 0.78em 0.75em;
+}
+.ink-prose .markdown-card-title {
+  color: var(--text-primary);
+  font-size: 0.98em;
+  font-weight: 650;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.ink-prose .markdown-card-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.42em;
+}
+.ink-prose .markdown-card-keywords {
+  min-width: 0;
+  color: var(--text-tertiary);
+  font-size: 0.78em;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.ink-prose .markdown-card-colors {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+}
+.ink-prose .markdown-card-color {
+  display: block;
+  width: 0.78em;
+  height: 0.78em;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--text-primary) 12%, transparent);
+}
+@container (max-width: 560px) {
+  .ink-prose .markdown-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (max-width: 380px) {
+  .ink-prose .markdown-card-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 
 .ink-prose .markdown-example {
   container-type: inline-size;
@@ -1010,7 +1123,8 @@
   }
   .ink-prose .code-block,
   .ink-prose .table-wrap,
-  .ink-prose .markdown-example {
+  .ink-prose .markdown-example,
+  .ink-prose .markdown-card {
     break-inside: avoid;
   }
 }
