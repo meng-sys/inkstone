@@ -49,6 +49,9 @@ interface NotesState {
     }) => Promise<string | null>;
     patchNote: (id: string, patch: Partial<Pick<NoteSummary, 'isPinned' | 'isStarred' | 'isArchived'>> & {
         folderId?: string | null;
+    }, options?: {
+        silent?: boolean;
+        undo?: boolean;
     }) => Promise<void>;
     deleteNote: (id: string) => Promise<void>;
     restoreNote: (id: string) => Promise<void>;
@@ -68,6 +71,8 @@ interface NotesState {
         beforeId?: string | null;
         icon?: string | null;
         color?: string | null;
+    }, options?: {
+        silent?: boolean;
     }) => boolean;
     deleteFolder: (id: string) => boolean;
     refreshFolders: () => Promise<void>;
@@ -79,6 +84,7 @@ interface NotesState {
 type SetNotesState = StoreApi<NotesState>['setState'];
 let saveTimer: number | undefined;
 const SUMMARY_DERIVE_DELAY_MS = 70;
+const UNDO_TOAST_DURATION = 8000;
 const NOTE_SWITCH_FEEDBACK_DELAY_MS = 180;
 interface PendingSummaryDerivation {
     content: string;
@@ -724,8 +730,10 @@ export const useNotes = create<NotesState>((set, get) => ({
                 pendingNoteCreates.delete(id);
         }
     },
-    async patchNote(id, patch) {
+    async patchNote(id, patch, options) {
         commitPendingSummaryDerivation(id);
+        const previous = get().notes[id];
+        const previousFolderId = previous?.folderId;
         const mutation = beginNoteMutation(id, compactOptimisticPatch(patch), set, get);
         if (!mutation)
             return;
@@ -742,6 +750,35 @@ export const useNotes = create<NotesState>((set, get) => ({
                     finishNoteMutation(id, mutation);
                     advanceDirtyRevision(id, rev, saved.rev, get);
                     adoptNote(saved, set, get);
+                    const shouldUndo = !options?.silent && previous && ((patch.folderId !== undefined && (previousFolderId ?? null) !== (patch.folderId ?? null)) || options?.undo === true);
+                    if (shouldUndo) {
+                        const revert: {
+                            folderId?: string | null;
+                            isPinned?: boolean;
+                            isStarred?: boolean;
+                            isArchived?: boolean;
+                        } = {};
+                        if (patch.folderId !== undefined)
+                            revert.folderId = previousFolderId ?? null;
+                        if (patch.isPinned !== undefined)
+                            revert.isPinned = previous.isPinned;
+                        if (patch.isStarred !== undefined)
+                            revert.isStarred = previous.isStarred;
+                        if (patch.isArchived !== undefined)
+                            revert.isArchived = previous.isArchived;
+                        showUndoToast(t("notes.moved"), () => {
+                            void get().patchNote(id, revert, { silent: true }).then(() => {
+                                const restored = get().notes[id];
+                                const matches = restored &&
+                                    (revert.folderId === undefined || (restored.folderId ?? null) === (revert.folderId ?? null)) &&
+                                    (revert.isPinned === undefined || restored.isPinned === revert.isPinned) &&
+                                    (revert.isStarred === undefined || restored.isStarred === revert.isStarred) &&
+                                    (revert.isArchived === undefined || restored.isArchived === revert.isArchived);
+                                if (matches)
+                                    useUi.getState().toast({ title: t("common.undone"), tone: 'success' });
+                            });
+                        });
+                    }
                     return;
                 }
                 catch (err) {
@@ -791,8 +828,10 @@ export const useNotes = create<NotesState>((set, get) => ({
                 adoptNote(removed, set, get);
                 useUi.getState().toast({
                     title: t("notes.moved_to_trash"),
+                    duration: UNDO_TOAST_DURATION,
                     action: {
                         label: t("common.undo"),
+                        undo: true,
                         run: () => void get().restoreNote(id),
                     },
                 });
@@ -1043,7 +1082,7 @@ export const useNotes = create<NotesState>((set, get) => ({
         });
         return id;
     },
-    patchFolder(id, patch) {
+    patchFolder(id, patch, options) {
         const current = get().folders.find((folder) => folder.id === id);
         if (!current)
             return false;
@@ -1053,9 +1092,28 @@ export const useNotes = create<NotesState>((set, get) => ({
         };
         if (normalized.name === '' || normalized.parentId === id)
             return false;
+        const isMove = patch.parentId !== undefined || patch.beforeId !== undefined;
+        const previousParentId = current.parentId;
+        const oldSiblings = get().folders.filter((folder) => folder.parentId === current.parentId).sort(compareFolders);
+        const oldIndex = oldSiblings.findIndex((folder) => folder.id === id);
+        const previousNextSiblingId = oldIndex >= 0 ? oldSiblings[oldIndex + 1]?.id ?? null : null;
         const mutation = beginFolderMutation(id, false, (folders) => applyOptimisticFolderPatch(folders, id, normalized), set, get);
         void enqueueFolderWrite(id, () => api.folders.patch(id, normalized)).then((saved) => {
             commitFolderMutation(mutation, saved, set, get);
+            if (isMove && !options?.silent) {
+                showUndoToast(t("folders.moved"), () => {
+                    const liveFolders = get().folders;
+                    if (!liveFolders.some((folder) => folder.id === id))
+                        return;
+                    if (previousParentId && !liveFolders.some((folder) => folder.id === previousParentId))
+                        return;
+                    const beforeId = previousNextSiblingId && liveFolders.some((folder) => folder.id === previousNextSiblingId && folder.parentId === previousParentId)
+                        ? previousNextSiblingId
+                        : null;
+                    if (get().patchFolder(id, { parentId: previousParentId, beforeId }, { silent: true }))
+                        useUi.getState().toast({ title: t("common.undone"), tone: 'success' });
+                });
+            }
         }).catch((err) => {
             rollbackFolderMutation(mutation, set, get);
             toastError(err, normalized.name !== undefined ? t("sidebar.rename_failed") : t("sidebar.move_failed"));
@@ -1066,6 +1124,12 @@ export const useNotes = create<NotesState>((set, get) => ({
         const folder = get().folders.find((item) => item.id === id);
         if (!folder)
             return false;
+        const snapshot: DeletedFolderSnapshot = {
+            folder: { ...folder },
+            childFolderIds: get().folders.filter((item) => item.parentId === id).sort(compareFolders).map((item) => item.id),
+            noteIds: Object.values(get().notes).filter((note) => note.folderId === id).sort(compareNotesForRestore).map((note) => note.id),
+            nextSiblingId: nextSiblingIdOf(get().folders, folder),
+        };
         const noteMutations: Array<[string, PendingNoteMutation]> = [];
         const movedAt = Date.now();
         for (const note of Object.values(get().notes)) {
@@ -1083,6 +1147,9 @@ export const useNotes = create<NotesState>((set, get) => ({
                 finishNoteMutation(noteId, noteMutation);
             scheduleShellSave(get);
             void get().pull().catch(() => { });
+            showUndoToast(t("folders.deleted", { value0: folder.name }), () => {
+                void restoreDeletedFolder(snapshot, set, get);
+            });
         }).catch((err) => {
             rollbackFolderMutation(mutation, set, get);
             for (const [noteId, noteMutation] of noteMutations) {
@@ -1436,6 +1503,73 @@ function replaceFolder(folders: Folder[], saved: Folder): Folder[] {
     const next = [...folders];
     next[index] = saved;
     return next;
+}
+function showUndoToast(title: string, run: () => void): void {
+    useUi.getState().toast({
+        title,
+        duration: UNDO_TOAST_DURATION,
+        action: {
+            label: t("common.undo"),
+            undo: true,
+            run,
+        },
+    });
+}
+interface DeletedFolderSnapshot {
+    folder: Folder;
+    childFolderIds: string[];
+    noteIds: string[];
+    nextSiblingId: string | null;
+}
+function nextSiblingIdOf(folders: Folder[], folder: Folder): string | null {
+    const siblings = folders.filter((item) => item.parentId === folder.parentId).sort(compareFolders);
+    const index = siblings.findIndex((item) => item.id === folder.id);
+    return index >= 0 ? siblings[index + 1]?.id ?? null : null;
+}
+function compareNotesForRestore(left: NoteSummary, right: NoteSummary): number {
+    return left.position - right.position || left.createdAt - right.createdAt || left.id.localeCompare(right.id);
+}
+async function restoreDeletedFolder(snapshot: DeletedFolderSnapshot, set: SetNotesState, get: () => NotesState): Promise<void> {
+    const { folder } = snapshot;
+    if (get().folders.some((item) => item.id === folder.id))
+        return;
+    const parentId = folder.parentId && get().folders.some((item) => item.id === folder.parentId) ? folder.parentId : null;
+    try {
+        let saved = await api.folders.create({
+            id: folder.id,
+            name: folder.name,
+            parentId,
+            icon: folder.icon,
+            color: folder.color,
+        });
+        folderStateGeneration++;
+        set((state) => ({ folders: replaceFolder(state.folders, saved) }));
+        if (snapshot.nextSiblingId && get().folders.some((item) => item.id === snapshot.nextSiblingId && item.parentId === parentId)) {
+            saved = await api.folders.patch(folder.id, { parentId, beforeId: snapshot.nextSiblingId });
+            folderStateGeneration++;
+            set((state) => ({ folders: replaceFolder(state.folders, saved) }));
+        }
+        for (const childId of snapshot.childFolderIds) {
+            if (!get().folders.some((item) => item.id === childId))
+                continue;
+            const movedChild = await api.folders.patch(childId, { parentId: folder.id, beforeId: null });
+            folderStateGeneration++;
+            set((state) => ({ folders: replaceFolder(state.folders, movedChild) }));
+        }
+        for (const noteId of snapshot.noteIds) {
+            if (!get().notes[noteId])
+                continue;
+            await get().patchNote(noteId, { folderId: folder.id }, { silent: true });
+        }
+        scheduleShellSave(get);
+        reconcileFolderUi(get().folders);
+        await get().refreshFolders().catch(() => { });
+        useUi.getState().toast({ title: t("common.undone"), tone: 'success' });
+    }
+    catch (err) {
+        toastError(err, t("common.restore_failed"));
+        void get().refreshFolders().catch(() => { });
+    }
 }
 function applyPendingFolderMutations(folders: Folder[]): Folder[] {
     return pendingFolderMutations.reduce((current, mutation) => mutation.apply(current), folders);

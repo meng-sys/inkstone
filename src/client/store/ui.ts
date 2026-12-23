@@ -24,7 +24,7 @@ export interface ToastItem {
   title: string
   description?: string
   tone: 'default' | 'success' | 'danger' | 'warning'
-  action?: { label: string; run: () => void }
+  action?: { label: string; run: () => void; undo?: boolean }
   duration: number
 }
 
@@ -102,6 +102,7 @@ interface UiState {
   setLightbox: (value: UiState['lightbox']) => void
   toast: (input: Omit<ToastItem, 'id' | 'duration' | 'tone'> & { tone?: ToastItem['tone']; duration?: number }) => string
   dismissToast: (id: string) => void
+  undoLastAction: () => boolean
   applyAppearance: (patch: { theme?: ThemePref; accent?: AccentName; background?: BackgroundName; fontScale?: number }) => void
 }
 
@@ -489,6 +490,15 @@ export const useUi = create<UiState>((set, get) => ({
   },
 
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+
+  undoLastAction: () => {
+    const target = [...get().toasts].reverse().find((item) => item.action?.undo)
+    if (!target?.action)
+      return false
+    get().dismissToast(target.id)
+    target.action.run()
+    return true
+  },
 
   applyAppearance: (patch) => {
     const current = get()

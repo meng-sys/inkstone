@@ -297,6 +297,14 @@ function useGlobalHotkeys(): void {
                 handler: () => void notes().flush({ immediate: true }),
             },
             {
+                id: 'undo-action',
+                combo: APP_SHORTCUTS.undo,
+                description: () => t("shell.undo_last_action"),
+                group: () => t("common.edit"),
+                enabled: () => ui().toasts.some((item) => Boolean(item.action?.undo)),
+                handler: () => { ui().undoLastAction(); },
+            },
+            {
                 id: 'star',
                 combo: APP_SHORTCUTS.star,
                 description: () => t("shell.add_to_remove_from_favorites"),

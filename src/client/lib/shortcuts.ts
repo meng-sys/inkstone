@@ -11,6 +11,7 @@ export const APP_SHORTCUTS = {
   save: 'mod+s',
   star: 'mod+alt+s',
   outline: 'mod+alt+o',
+  undo: 'mod+alt+z',
 } as const
 
 export const NOTE_LIST_SHORTCUTS = {

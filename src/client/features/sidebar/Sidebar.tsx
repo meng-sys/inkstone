@@ -226,9 +226,9 @@ function ViewItem({ icon, label, view, count, active, onSelect, }: {
             if (view === 'unfiled')
                 void patchNote(id, { folderId: null });
             else if (view === 'starred')
-                void patchNote(id, { isStarred: true });
+                void patchNote(id, { isStarred: true }, { undo: true });
             else if (view === 'archived')
-                void patchNote(id, { isArchived: true });
+                void patchNote(id, { isArchived: true }, { undo: true });
             else if (view === 'trash')
                 void deleteNote(id);
         }} className={cn('group relative flex h-10 w-full items-center gap-2.5 rounded-[var(--r-md)] px-2 text-left md:h-[30px]', 'transition-colors duration-[var(--dur-fast)]', active
